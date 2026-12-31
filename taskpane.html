@@ -6,8 +6,9 @@
 <script src="https://cdn.jsdelivr.net/npm/mathlive@0.104.0/dist/mathlive.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/temml@0.10.34/dist/temml.min.js"></script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/temml@0.10.34/dist/Temml-Local.css">
-<script>window.MathJax={svg:{fontCache:'none'},startup:{typeset:false},options:{enableMenu:false}};</script>
+<script>window.MathJax={svg:{fontCache:'none'},loader:{load:['[tex]/mhchem']},tex:{packages:{'[+]':['mhchem']}},startup:{typeset:false},options:{enableMenu:false}};</script>
 <script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mathjs@13.2.0/lib/browser/math.js"></script>
 <style>
 :root{--ink:#1d2433;--soft:#667085;--bg:#f4f5fb;--card:#fff;--line:#e4e6f0;--accent:#4f46e5;--tint:#eeedfd}
 *{box-sizing:border-box}
@@ -38,6 +39,7 @@ button.wide{grid-column:span 3}
 button.full{grid-column:1/-1}
 #fav:empty::after,#his:empty::after{content:"Nothing here yet";grid-column:1/-1;color:var(--soft)}
 h2{font-size:13px;margin:10px 0 0}
+.stack{display:grid;gap:6px;margin-top:6px}
 .mx{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:6px;color:var(--soft)}
 .mx button{grid-column:1/-1;margin-top:4px}
 </style></head><body><main>
@@ -55,7 +57,7 @@ h2{font-size:13px;margin:10px 0 0}
 </div>
 <div class="tools"><button id="update">Update selected</button><button id="copy">Copy LaTeX</button><button id="save">Save to favorites</button></div>
 <div id="msg" role="status"></div>
-<nav><button data-tab="t1" aria-pressed="true">Library</button><button data-tab="t2" aria-pressed="false">Matrix</button><button data-tab="t3" aria-pressed="false">Saved</button></nav>
+<nav><button data-tab="t1" aria-pressed="true">Library</button><button data-tab="t2" aria-pressed="false">Matrix</button><button data-tab="t3" aria-pressed="false">Saved</button><button data-tab="t4" aria-pressed="false">Tools</button></nav>
 <section class="card" id="t1"><input id="find" placeholder="Search symbols and formulas" aria-label="Search symbols"><div id="lib"></div></section>
 <section class="card" id="t2" hidden><div class="mx">
  <label>Rows<input id="r" type="number" min="1" max="10" value="3"></label>
@@ -63,6 +65,14 @@ h2{font-size:13px;margin:10px 0 0}
  <label>Brackets<select id="br"><option value="pmatrix">( )</option><option value="bmatrix">[ ]</option><option value="vmatrix">| |</option><option value="cases">{ cases</option></select></label>
  <button id="mat">Add matrix</button></div></section>
 <section class="card" id="t3" hidden><h2>Favorites</h2><div id="fav"></div><h2>Recent</h2><div id="his"></div></section>
+<section class="card" id="t4" hidden>
+<h2>Convert $…$ in document</h2><div class="stack"><button id="conv">Convert all</button></div>
+<h2>Equations in document</h2><div class="stack"><button id="scan">Refresh list</button><div id="list" class="stack"></div></div>
+<h2>My shortcuts</h2><div class="stack"><input id="sn" placeholder="Name, e.g. \dv"><input id="sb" placeholder="LaTeX, e.g. \frac{d}{dx}"><button id="sadd">Save shortcut</button><div id="slist"></div></div>
+<h2>Graph</h2><div class="stack"><input id="fx" value="sin(x)" aria-label="y ="><input id="x0" type="number" value="-6" aria-label="x from"><input id="x1" type="number" value="6" aria-label="x to"><button id="plot">Insert graph of y = f(x)</button></div>
+<h2>Exam question</h2><div class="stack"><textarea id="qt" rows="3" placeholder="Solve $x^2-4=0$."></textarea><input id="qm" type="number" value="2" aria-label="Marks"><button id="qadd">Insert question</button></div>
+<p>Chemistry: type \ce{2H2 + O2 -> 2H2O} in the LaTeX source box. It is inserted as an image.</p>
+</section>
 </main>
 
 <script>
@@ -98,6 +108,7 @@ average bar|\\overline{x}
 brackets|\\left(\\frac{a}{b}\\right)`.split('\n').map(l=>{const i=l.indexOf('|');return[l.slice(0,i),l.slice(i+1)]});
 'alpha beta gamma delta theta lambda mu pi sigma phi omega Delta Sigma Omega infty pm times div neq leq geq approx equiv to Rightarrow in subset cup cap forall exists nabla partial'.split(' ').forEach(s=>LIB.push([s,'\\'+s]));
 
+LIB.push(...[['physics kinematics','s=ut+\\frac{1}{2}at^2'],['physics gravitation','F=G\\frac{m_1 m_2}{r^2}'],['physics lens','\\frac{1}{f}=\\frac{1}{v}-\\frac{1}{u}'],['chemistry ideal gas','PV=nRT'],['chemistry Nernst','E=E^{0}-\\frac{RT}{nF}\\ln Q'],['maths distance','d=\\sqrt{(x_2-x_1)^2+(y_2-y_1)^2}'],['maths by parts','\\int u\\,dv=uv-\\int v\\,du']]);
 function chip(box,label,latex,replace){
  const b=document.createElement('button'); b.title=label;
  try{temml.render(latex,b)}catch{b.textContent=label}
@@ -183,10 +194,10 @@ function omml(latex){
  if(d.querySelector('parsererror'))throw Error('Could not convert this equation');
  return E('oMath',row(kids(d.documentElement)));
 }
-function pkg(math,mode,num){
+function pkg(math,mode,num,id){
  let p;
  if(mode==='display')p=`<w:p><m:oMathPara>${math}</m:oMathPara></w:p>`;
- else if(mode==='number')p=`<w:p><w:pPr><w:tabs><w:tab w:val="center" w:pos="4513"/><w:tab w:val="right" w:pos="9026"/></w:tabs></w:pPr><w:r><w:tab/></w:r>${math}<w:r><w:tab/><w:t>(</w:t></w:r><w:fldSimple w:instr=" SEQ Equation \\* ARABIC "><w:r><w:t>${num}</w:t></w:r></w:fldSimple><w:r><w:t>)</w:t></w:r></w:p>`;
+ else if(mode==='number')p=`<w:p><w:pPr><w:tabs><w:tab w:val="center" w:pos="4513"/><w:tab w:val="right" w:pos="9026"/></w:tabs></w:pPr><w:r><w:tab/></w:r>${math}<w:r><w:tab/><w:t>(</w:t></w:r><w:bookmarkStart w:id="1" w:name="Eq_${id}"/><w:fldSimple w:instr=" SEQ Equation \\* ARABIC "><w:r><w:t>${num}</w:t></w:r></w:fldSimple><w:bookmarkEnd w:id="1"/><w:r><w:t>)</w:t></w:r></w:p>`;
  else p=`<w:p>${math}</w:p>`;
  const part=(n,t,x)=>`<pkg:part pkg:name="${n}" pkg:contentType="${t}"><pkg:xmlData>${x}</pkg:xmlData></pkg:part>`;
  return `<pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage">`
@@ -214,6 +225,7 @@ async function picture(latex){
 }
 async function put(mode,update){
  const latex=tex.value.trim(); if(!latex)return say('Type an equation first.');
+ const full=expand(latex); if(full.includes('\\ce{'))mode='image';
  try{
   await Word.run(async ctx=>{
    const sel=ctx.document.getSelection(), cur=sel.parentContentControlOrNullObject;
@@ -227,11 +239,11 @@ async function put(mode,update){
    const n=update?nums.findIndex(x=>x.tag===cur.tag)+1:nums.length+1;
    let range;
    if(mode==='image'){
-    const p=await picture(latex.replace(/\\placeholder\{\}/g,'\\square '));
+    const p=await picture(full.replace(/\\placeholder\{\}/g,'\\square '));
     range=(cc||sel).insertInlinePictureFromBase64(p.data,'Replace');
     range.width=p.w; range.height=p.h;
     if(!cc)range=range.getRange('Whole');
-   }else range=(cc||sel).insertOoxml(pkg(omml(latex),mode,n),'Replace');
+   }else range=(cc||sel).insertOoxml(pkg(omml(full),mode,n,id),'Replace');
    if(!cc){cc=range.insertContentControl();cc.tag=`eq:${id}:${mode}`;cc.title='Equation'}
    await ctx.sync();
    Office.context.document.settings.set('eq:'+id,latex);
@@ -248,6 +260,90 @@ $('load').onclick=()=>Word.run(async ctx=>{
 }).catch(e=>say(e.message));
 $('save').onclick=()=>{if(tex.value.trim()){push('fav',tex.value.trim());say('Saved to favorites.')}};
 $('copy').onclick=()=>{tex.select();document.execCommand('copy');say('LaTeX copied.')};
+/* Tools */
+const run_=fn=>Word.run(fn).catch(e=>say(e.message));
+const shorts=()=>{try{return JSON.parse(localStorage.getItem('sc'))||{}}catch{return{}}};
+function expand(t){for(const[k,v]of Object.entries(shorts()))t=t.replace(new RegExp('\\\\'+k+'(?![a-zA-Z])','g'),()=>v);return t}
+const drawShorts=()=>$('slist').textContent=Object.entries(shorts()).map(([k,v])=>'\\'+k+' = '+v).join('; ');
+$('sadd').onclick=()=>{const k=$('sn').value.replace(/[^a-zA-Z]/g,''),v=$('sb').value.trim();if(!k)return say('Give the shortcut a name.');
+ const a=shorts(); if(v&&!new RegExp('\\\\'+k+'(?![a-zA-Z])').test(v))a[k]=v;else delete a[k];
+ try{localStorage.setItem('sc',JSON.stringify(a))}catch{} drawShorts()};
+
+async function convert(){
+ let done=0,failed=0,k=0;
+ await run_(async ctx=>{
+  const ps=ctx.document.body.paragraphs; ps.load('items/text'); await ctx.sync();
+  for(const p of ps.items){
+   const found=new Set(p.text.match(/\$\$[^$]+\$\$|\$(?!\s)[^$]*[^$\s\\]\$(?!\d)/g)||[]);
+   for(const m of found){
+    const q=m.replace(/\^/g,'^^'); if(q.length>255){failed++;continue}
+    const hits=p.search(q,{matchCase:true}); hits.load('items'); await ctx.sync();
+    const latex=m.replace(/^\$+|\$+$/g,''), mode=p.text.trim()===m&&m.startsWith('$$')?'display':'inline';
+    for(const h of hits.items){
+     try{
+      const id=Date.now().toString(36)+(k++);
+      const cc=h.insertOoxml(pkg(omml(expand(latex)),mode),'Replace').insertContentControl();
+      cc.tag=`eq:${id}:${mode}`; await ctx.sync();
+      Office.context.document.settings.set('eq:'+id,latex); done++;
+     }catch{failed++}
+    }
+   }
+  }
+ });
+ await saveSettings(); say(`Converted ${done}. Skipped ${failed}.`);
+}
+$('conv').onclick=convert;
+
+$('scan').onclick=()=>run_(async ctx=>{
+ const all=ctx.document.contentControls; all.load('items/tag,items/id'); await ctx.sync();
+ $('list').textContent=''; let n=0;
+ for(const c of all.items.filter(x=>x.tag.startsWith('eq:'))){
+  const[,id,mode]=c.tag.split(':'), latex=Office.context.document.settings.get('eq:'+id)||'';
+  const num=mode==='number'?++n:0;
+  const add=(label,fn)=>{const b=document.createElement('button');b.textContent=label;b.onclick=fn;$('list').append(b)};
+  add((num?`(${num}) `:'')+latex.slice(0,40),()=>run_(async x=>{x.document.contentControls.getById(c.id).select();await x.sync();setTex(latex)}));
+  if(num)add(`Insert reference to (${num})`,()=>run_(async x=>{
+   const p=`<w:p><w:r><w:t xml:space="preserve">Equation (</w:t></w:r><w:fldSimple w:instr=" REF Eq_${id} \\h "><w:r><w:t>${num}</w:t></w:r></w:fldSimple><w:r><w:t>)</w:t></w:r></w:p>`;
+   const blank=pkg('','inline').replace('<w:p></w:p>',p);
+   x.document.getSelection().insertOoxml(blank,'Replace'); await x.sync();
+  }));
+ }
+ if(!$('list').children.length)say('No Equation Studio equations found.');
+});
+
+$('plot').onclick=async()=>{
+ try{
+  const f=math.compile($('fx').value), a=+$('x0').value, b=+$('x1').value;
+  if(!(b>a))throw Error('"x to" must be larger than "x from".');
+  const pts=Array.from({length:601},(_,i)=>{const x=a+(b-a)*i/600,y=f.evaluate({x});return[x,typeof y==='number'&&isFinite(y)?y:null]});
+  const ys=pts.map(p=>p[1]).filter(y=>y!==null).sort((p,q)=>p-q); if(!ys.length)throw Error('Nothing to plot in that range.');
+  let lo=ys[ys.length*.02|0], hi=ys[ys.length*.98|0]; if(lo===hi){lo--;hi++}
+  const cv=document.createElement('canvas'),g=cv.getContext('2d'); cv.width=900;cv.height=600;
+  const X=x=>40+(x-a)/(b-a)*820, Y=y=>560-(y-lo)/(hi-lo)*520;
+  g.fillStyle='#fff';g.fillRect(0,0,900,600);g.fillStyle='#000';g.font='22px serif';
+  g.strokeStyle='#999';g.beginPath();
+  const ax=Math.min(560,Math.max(40,Y(0))), ay=Math.min(860,Math.max(40,X(0)));
+  g.moveTo(40,ax);g.lineTo(860,ax);g.moveTo(ay,40);g.lineTo(ay,560);g.stroke();
+  g.fillText(a,40,ax+24);g.fillText(b,830,ax+24);g.fillText(+hi.toFixed(2),ay+6,36);g.fillText(+lo.toFixed(2),ay+6,586);
+  g.fillText('y = '+$('fx').value,50,28);
+  g.strokeStyle='#4f46e5';g.lineWidth=3;g.beginPath();let pen=false;
+  for(const[x,y]of pts){if(y===null||y<lo-(hi-lo)*.05||y>hi+(hi-lo)*.05){pen=false;continue}pen?g.lineTo(X(x),Y(y)):g.moveTo(X(x),Y(y));pen=true}
+  g.stroke();
+  await Word.run(async ctx=>{const p=ctx.document.getSelection().insertInlinePictureFromBase64(cv.toDataURL().split(',')[1],'After');p.width=360;p.height=240;await ctx.sync()});
+  say('Graph inserted.');
+ }catch(e){say(e.message)}
+};
+
+$('qadd').onclick=async()=>{
+ const t=$('qt').value.trim().replace(/\s+/g,' '); if(!t)return say('Type the question first.');
+ await run_(async ctx=>{
+  const ps=ctx.document.body.paragraphs; ps.load('items/text'); await ctx.sync();
+  const no=ps.items.filter(p=>/^Q\d+\./.test(p.text)).length+1;
+  ctx.document.getSelection().insertParagraph(`Q${no}. ${t}\t[${$('qm').value}]`,'After'); await ctx.sync();
+ });
+ await convert();
+};
+drawShorts();
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>document.querySelectorAll('[data-tab]').forEach(x=>{x.setAttribute('aria-pressed',x===b);$(x.dataset.tab).hidden=x!==b}));
 drawLib();drawSaved();
 </script></body></html>
