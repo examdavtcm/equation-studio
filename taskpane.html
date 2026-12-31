@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Equation Studio</title>
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mathlive@0.104.0/dist/mathlive.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/temml@0.10.34/dist/temml.min.js"></script>
+<style>
+:root{--ink:#17324d;--paper:#fff;--grid:#e3edf5;--mark:#c2255c}
+*{box-sizing:border-box}
+body{margin:0;padding:10px;font:13px "Segoe UI",sans-serif;color:var(--ink);background:var(--paper)}
+math-field{display:block;width:100%;font-size:22px;padding:14px;border:2px solid var(--ink);
+ background:linear-gradient(var(--grid) 1px,transparent 1px) 0 0/100% 16px,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/16px 100%}
+textarea,input,select{width:100%;font:12px Consolas,monospace;padding:6px;margin-top:6px;border:1px solid #9db3c6}
+button{font:inherit;color:var(--ink);background:#fff;border:1px solid #9db3c6;padding:5px 8px;cursor:pointer}
+button:hover{border-color:var(--mark)} :focus-visible{outline:2px solid var(--mark)}
+.row{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}
+.go{background:var(--ink);color:#fff;flex:1}
+h2{font-size:13px;margin:14px 0 0;border-bottom:1px solid var(--grid)}
+#msg{color:var(--mark);min-height:18px;margin-top:6px}
+</style></head><body>
+<math-field id="mf"></math-field>
+<textarea id="tex" rows="3" aria-label="LaTeX source" placeholder="LaTeX source"></textarea>
+<div class="row">
+ <button class="go" data-mode="inline">Insert inline</button>
+ <button class="go" data-mode="display">Insert display</button>
+ <button class="go" data-mode="number">Insert numbered</button>
+</div>
+<div class="row">
+ <button id="load">Edit selected</button><button id="update">Update selected</button>
+ <button id="save">Save to favorites</button><button id="copy">Copy LaTeX</button>
+</div>
+<div id="msg" role="status"></div>
+
+<h2>Matrix builder</h2>
+<div class="row">
+ <input id="r" type="number" min="1" max="10" value="3" aria-label="Rows" style="width:60px">
+ <input id="c" type="number" min="1" max="10" value="3" aria-label="Columns" style="width:60px">
+ <select id="br" aria-label="Brackets" style="width:100px"><option value="pmatrix">( )</option><option value="bmatrix">[ ]</option><option value="vmatrix">| |</option><option value="cases">{ cases</option></select>
+ <button id="mat">Add matrix</button>
+</div>
+<h2>Symbols and templates</h2>
+<input id="find" placeholder="Search: integral, alpha, limit..." aria-label="Search symbols">
+<div class="row" id="lib"></div>
+<h2>Favorites</h2><div class="row" id="fav"></div>
+<h2>Recent</h2><div class="row" id="his"></div>
+
+<script>
+const $=id=>document.getElementById(id), mf=$('mf'), tex=$('tex');
+const say=t=>$('msg').textContent=t;
+mf.addEventListener('input',()=>tex.value=mf.value);
+tex.addEventListener('input',()=>mf.value=tex.value);
+const setTex=v=>{mf.value=v;tex.value=v};
+
+// name | LaTeX
+const LIB=`fraction|\\frac{a}{b}
+square root|\\sqrt{x}
+nth root|\\sqrt[n]{x}
+power|x^{n}
+subscript|x_{i}
+sum|\\sum_{i=1}^{n} x_i
+product|\\prod_{i=1}^{n} x_i
+integral|\\int_{a}^{b} f(x)\\,dx
+double integral|\\iint_{D} f\\,dA
+contour integral|\\oint_{C} F\\cdot dr
+limit|\\lim_{x\\to 0}\\frac{\\sin x}{x}
+derivative|\\frac{dy}{dx}
+partial derivative|\\frac{\\partial f}{\\partial x}
+quadratic formula|x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}
+binomial|\\binom{n}{k}
+Fourier transform|F(\\omega)=\\int_{-\\infty}^{\\infty} f(t)e^{-i\\omega t}\\,dt
+Taylor series|f(x)=\\sum_{n=0}^{\\infty}\\frac{f^{(n)}(a)}{n!}(x-a)^n
+Bayes theorem|P(A|B)=\\frac{P(B|A)P(A)}{P(B)}
+Maxwell Gauss|\\nabla\\cdot E=\\frac{\\rho}{\\varepsilon_0}
+Schrodinger|i\\hbar\\frac{\\partial}{\\partial t}\\Psi=\\hat{H}\\Psi
+vector|\\vec{v}
+average bar|\\overline{x}
+brackets|\\left(\\frac{a}{b}\\right)`.split('\n').map(l=>{const i=l.indexOf('|');return[l.slice(0,i),l.slice(i+1)]});
+'alpha beta gamma delta theta lambda mu pi sigma phi omega Delta Sigma Omega infty pm times div neq leq geq approx equiv to Rightarrow in subset cup cap forall exists nabla partial'.split(' ').forEach(s=>LIB.push([s,'\\'+s]));
+
+function chip(box,label,latex,replace){
+ const b=document.createElement('button'); b.title=label;
+ try{temml.render(latex,b)}catch{b.textContent=label}
+ b.onclick=()=>{ if(replace)setTex(latex); else{mf.insert(latex);tex.value=mf.value} mf.focus() };
+ box.append(b);
+}
+function drawLib(){const q=$('find').value.toLowerCase();$('lib').textContent='';
+ LIB.filter(x=>x[0].toLowerCase().includes(q)).forEach(x=>chip($('lib'),x[0],x[1]))}
+$('find').oninput=drawLib;
+const get=k=>{try{return JSON.parse(localStorage.getItem(k))||[]}catch{return[]}};
+function push(k,v){const a=[v,...get(k).filter(x=>x!==v)].slice(0,12);try{localStorage.setItem(k,JSON.stringify(a))}catch{}drawSaved()}
+function drawSaved(){for(const k of['fav','his']){$(k).textContent='';get(k).forEach(v=>chip($(k),v,v,true))}}
+
+$('mat').onclick=()=>{
+ const t=$('br').value,R=+$('r').value,C=t==='cases'?2:+$('c').value;
+ const body=Array.from({length:R},()=>Array(C).fill('\\placeholder{}').join(' & ')).join(' \\\\ ');
+ mf.insert(`\\begin{${t}}${body}\\end{${t}}`);tex.value=mf.value;
+};
+
+/* MathML -> Word OMML */
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const run=(t,plain)=>t?`<m:r>${plain?'<m:rPr><m:sty m:val="p"/></m:rPr>':''}<m:t xml:space="preserve">${esc(t)}</m:t></m:r>`:'';
+const E=(tag,x)=>`<m:${tag}>${x}</m:${tag}>`;
+const NARY=/^[∑∏∐∫∬∭∮⋃⋂⨁⨂]$/;
+const ACC={'→':'\u20D7','^':'\u0302','ˆ':'\u0302','~':'\u0303','˜':'\u0303','˙':'\u0307','¨':'\u0308','ˇ':'\u030C'};
+const kids=n=>[...n.children];
+const isFence=n=>n&&n.localName==='mo'&&n.getAttribute('fence')==='true';
+
+function nary(n){
+ const k=kids(n);
+ if(['msub','msup','msubsup','munder','mover','munderover'].includes(n.localName)&&NARY.test(k[0].textContent)){
+  const onlyUp=/^(msup|mover)$/.test(n.localName), onlyLo=/^(msub|munder)$/.test(n.localName);
+  return{op:k[0].textContent,lo:onlyUp?null:k[1],up:onlyUp?k[1]:onlyLo?null:k[2]};
+ }
+ return n.localName==='mo'&&NARY.test(n.textContent)?{op:n.textContent}:null;
+}
+function row(list){
+ let out='';
+ for(let i=0;i<list.length;i++){
+  const a=nary(list[i]);
+  if(!a){out+=conv(list[i]);continue}
+  let j=i+1; while(j<list.length&&!/^[=<>≤≥≈≠]$/.test(list[j].textContent))j++;
+  out+=E('nary',`<m:naryPr><m:chr m:val="${a.op}"/><m:limLoc m:val="${/[∫∬∭∮]/.test(a.op)?'subSup':'undOvr'}"/>${a.lo?'':'<m:subHide m:val="1"/>'}${a.up?'':'<m:supHide m:val="1"/>'}</m:naryPr>`
+   +E('sub',a.lo?conv(a.lo):'')+E('sup',a.up?conv(a.up):'')+E('e',row(list.slice(i+1,j))));
+  i=j-1;
+ }
+ return out;
+}
+function conv(n){
+ const k=kids(n), c=i=>k[i]?conv(k[i]):'';
+ switch(n.localName){
+  case'mi':return run(n.textContent,n.textContent.length>1||n.getAttribute('mathvariant')==='normal');
+  case'mn':case'mo':return run(n.textContent);
+  case'mtext':return run(n.textContent,true);
+  case'mspace':return run(' ');
+  case'annotation':case'mphantom':return'';
+  case'semantics':return c(0);
+  case'mfrac':return E('f',(/^0(\D|$)/.test(n.getAttribute('linethickness')||'')?'<m:fPr><m:type m:val="noBar"/></m:fPr>':'')+E('num',c(0))+E('den',c(1)));
+  case'msqrt':return E('rad','<m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/>'+E('e',row(k)));
+  case'mroot':return E('rad',E('deg',c(1))+E('e',c(0)));
+  case'msup':return E('sSup',E('e',c(0))+E('sup',c(1)));
+  case'msub':return E('sSub',E('e',c(0))+E('sub',c(1)));
+  case'msubsup':return E('sSubSup',E('e',c(0))+E('sub',c(1))+E('sup',c(2)));
+  case'munder':return E('limLow',E('e',c(0))+E('lim',c(1)));
+  case'mover':{const m=k[1].textContent;
+   if(/^[‾¯―_]$/.test(m))return E('bar','<m:barPr><m:pos m:val="top"/></m:barPr>'+E('e',c(0)));
+   return ACC[m]?E('acc',`<m:accPr><m:chr m:val="${ACC[m]}"/></m:accPr>`+E('e',c(0))):E('limUpp',E('e',c(0))+E('lim',c(1)));}
+  case'munderover':return E('limUpp',E('e',E('limLow',E('e',c(0))+E('lim',c(1))))+E('lim',c(2)));
+  case'mtable':{const rows=k.map(r=>kids(r)),cols=Math.max(...rows.map(r=>r.length));
+   return E('m',`<m:mPr><m:mcs><m:mc><m:mcPr><m:count m:val="${cols}"/><m:mcJc m:val="center"/></m:mcPr></m:mc></m:mcs></m:mPr>`+rows.map(r=>E('mr',r.map(d=>E('e',row(kids(d)))).join(''))).join(''));}
+ }
+ const first=k[0],last=k[k.length-1];
+ if(k.length>1&&(isFence(first)||isFence(last))){
+  const o=isFence(first)?first.textContent:'', z=isFence(last)?last.textContent:'';
+  return E('d',`<m:dPr><m:begChr m:val="${esc(o)}"/><m:endChr m:val="${esc(z)}"/></m:dPr>`+E('e',row(k.slice(isFence(first)?1:0,isFence(last)?-1:k.length))));
+ }
+ return row(k);
+}
+function omml(latex){
+ const xml=temml.renderToString(latex,{displayMode:true,xml:true,throwOnError:true});
+ const d=new DOMParser().parseFromString(xml,'application/xml');
+ if(d.querySelector('parsererror'))throw Error('Could not convert this equation');
+ return E('oMath',row(kids(d.documentElement)));
+}
+function pkg(math,mode,num){
+ let p;
+ if(mode==='display')p=`<w:p><m:oMathPara>${math}</m:oMathPara></w:p>`;
+ else if(mode==='number')p=`<w:p><w:pPr><w:tabs><w:tab w:val="center" w:pos="4513"/><w:tab w:val="right" w:pos="9026"/></w:tabs></w:pPr><w:r><w:tab/></w:r>${math}<w:r><w:tab/><w:t>(</w:t></w:r><w:fldSimple w:instr=" SEQ Equation \\* ARABIC "><w:r><w:t>${num}</w:t></w:r></w:fldSimple><w:r><w:t>)</w:t></w:r></w:p>`;
+ else p=`<w:p>${math}</w:p>`;
+ const part=(n,t,x)=>`<pkg:part pkg:name="${n}" pkg:contentType="${t}"><pkg:xmlData>${x}</pkg:xmlData></pkg:part>`;
+ return `<pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage">`
+ +part('/_rels/.rels','application/vnd.openxmlformats-package.relationships+xml','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
+ +part('/word/document.xml','application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml',`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body>${p}</w:body></w:document>`)
+ +`</pkg:package>`;
+}
+
+/* Word actions. LaTeX is stored in the document so equations can be re-edited. */
+const saveSettings=()=>new Promise(r=>Office.context.document.settings.saveAsync(r));
+async function put(mode,update){
+ const latex=tex.value.trim(); if(!latex)return say('Type an equation first.');
+ try{
+  const math=omml(latex);
+  await Word.run(async ctx=>{
+   const sel=ctx.document.getSelection(), cur=sel.parentContentControlOrNullObject;
+   const all=ctx.document.contentControls; cur.load('tag'); all.load('items/tag'); await ctx.sync();
+   let id,cc;
+   if(update){
+    if(cur.isNullObject||!cur.tag.startsWith('eq:'))throw Error('Click inside an Equation Studio equation first.');
+    [,id,mode]=cur.tag.split(':'); cc=cur;
+   }else id=Date.now().toString(36);
+   const nums=all.items.filter(x=>x.tag.endsWith(':number'));
+   const n=update?nums.findIndex(x=>x.tag===cur.tag)+1:nums.length+1;
+   const range=(cc||sel).insertOoxml(pkg(math,mode,n),'Replace');
+   if(!cc){cc=range.insertContentControl();cc.tag=`eq:${id}:${mode}`;cc.title='Equation'}
+   await ctx.sync();
+   Office.context.document.settings.set('eq:'+id,latex);
+  });
+  await saveSettings(); push('his',latex); say(update?'Equation updated.':'Equation inserted.');
+ }catch(e){say(e.message)}
+}
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>put(b.dataset.mode));
+$('update').onclick=()=>put(null,true);
+$('load').onclick=()=>Word.run(async ctx=>{
+ const cc=ctx.document.getSelection().parentContentControlOrNullObject; cc.load('tag'); await ctx.sync();
+ const v=!cc.isNullObject&&Office.context.document.settings.get('eq:'+cc.tag.split(':')[1]);
+ if(v){setTex(v);say('Loaded. Edit it, then choose Update selected.')}else say('Click inside an Equation Studio equation first.');
+}).catch(e=>say(e.message));
+$('save').onclick=()=>{if(tex.value.trim()){push('fav',tex.value.trim());say('Saved to favorites.')}};
+$('copy').onclick=()=>{tex.select();document.execCommand('copy');say('LaTeX copied.')};
+drawLib();drawSaved();
+</script></body></html>
