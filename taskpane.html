@@ -6,6 +6,8 @@
 <script src="https://cdn.jsdelivr.net/npm/mathlive@0.104.0/dist/mathlive.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/temml@0.10.34/dist/temml.min.js"></script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/temml@0.10.34/dist/Temml-Local.css">
+<script>window.MathJax={svg:{fontCache:'none'},startup:{typeset:false},options:{enableMenu:false}};</script>
+<script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js"></script>
 <style>
 :root{--ink:#1d2433;--soft:#667085;--bg:#f4f5fb;--card:#fff;--line:#e4e6f0;--accent:#4f46e5;--tint:#eeedfd}
 *{box-sizing:border-box}
@@ -49,6 +51,7 @@ h2{font-size:13px;margin:10px 0 0}
  <button class="go main" data-mode="display">Insert equation</button>
  <button class="go" data-mode="number">Numbered</button>
  <button id="load">Edit selected</button>
+ <button class="go" data-mode="image" style="grid-column:1/-1">Insert as LaTeX image</button>
 </div>
 <div class="tools"><button id="update">Update selected</button><button id="copy">Copy LaTeX</button><button id="save">Save to favorites</button></div>
 <div id="msg" role="status"></div>
@@ -194,10 +197,24 @@ function pkg(math,mode,num){
 
 /* Word actions. LaTeX is stored in the document so equations can be re-edited. */
 const saveSettings=()=>new Promise(r=>Office.context.document.settings.saveAsync(r));
+async function picture(latex){
+ await MathJax.startup.promise;
+ const svg=(await MathJax.tex2svgPromise(latex,{display:true})).querySelector('svg');
+ const bad=svg.querySelector('[data-mml-node="merror"]');
+ if(bad)throw Error('Check the LaTeX: '+bad.textContent);
+ // 1ex is about 5.2pt in 12pt text
+ const w=parseFloat(svg.getAttribute('width'))*5.2, h=parseFloat(svg.getAttribute('height'))*5.2;
+ svg.setAttribute('width',w*6); svg.setAttribute('height',h*6); svg.style.color='#000';
+ const img=new Image();
+ img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(svg));
+ await img.decode();
+ const cv=document.createElement('canvas'); cv.width=Math.ceil(w*6); cv.height=Math.ceil(h*6);
+ cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
+ return{data:cv.toDataURL('image/png').split(',')[1],w,h};
+}
 async function put(mode,update){
  const latex=tex.value.trim(); if(!latex)return say('Type an equation first.');
  try{
-  const math=omml(latex);
   await Word.run(async ctx=>{
    const sel=ctx.document.getSelection(), cur=sel.parentContentControlOrNullObject;
    const all=ctx.document.contentControls; cur.load('tag'); all.load('items/tag'); await ctx.sync();
@@ -208,7 +225,13 @@ async function put(mode,update){
    }else id=Date.now().toString(36);
    const nums=all.items.filter(x=>x.tag.endsWith(':number'));
    const n=update?nums.findIndex(x=>x.tag===cur.tag)+1:nums.length+1;
-   const range=(cc||sel).insertOoxml(pkg(math,mode,n),'Replace');
+   let range;
+   if(mode==='image'){
+    const p=await picture(latex.replace(/\\placeholder\{\}/g,'\\square '));
+    range=(cc||sel).insertInlinePictureFromBase64(p.data,'Replace');
+    range.width=p.w; range.height=p.h;
+    if(!cc)range=range.getRange('Whole');
+   }else range=(cc||sel).insertOoxml(pkg(omml(latex),mode,n),'Replace');
    if(!cc){cc=range.insertContentControl();cc.tag=`eq:${id}:${mode}`;cc.title='Equation'}
    await ctx.sync();
    Office.context.document.settings.set('eq:'+id,latex);
