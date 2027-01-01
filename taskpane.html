@@ -223,18 +223,25 @@ async function picture(latex){
  cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
  return{data:cv.toDataURL('image/png').split(',')[1],w,h};
 }
+let busy=false;
 async function put(mode,update){
+ if(busy)return;
  const latex=tex.value.trim(); if(!latex)return say('Type an equation first.');
- const full=expand(latex); if(full.includes('\\ce{'))mode='image';
+ const full=expand(latex).replace(/\\placeholder\{[^{}]*\}/g,'\\square '); if(full.includes('\\ce{'))mode='image';
  try{
+  busy=true;
   await Word.run(async ctx=>{
-   const sel=ctx.document.getSelection(), cur=sel.parentContentControlOrNullObject;
+   let sel=ctx.document.getSelection(), cur=sel.parentContentControlOrNullObject;
    const all=ctx.document.contentControls; cur.load('tag'); all.load('items/tag'); await ctx.sync();
    let id,cc;
    if(update){
     if(cur.isNullObject||!cur.tag.startsWith('eq:'))throw Error('Click inside an Equation Studio equation first.');
     [,id,mode]=cur.tag.split(':'); cc=cur;
-   }else id=Date.now().toString(36);
+   }else{
+    id=Date.now().toString(36);
+    if(!cur.isNullObject&&cur.tag.startsWith('eq:'))sel=cur.getRange('Whole').getRange('After');
+   }
+   if(update&&full.includes('\\ce{'))mode='image';
    const nums=all.items.filter(x=>x.tag.endsWith(':number'));
    const n=update?nums.findIndex(x=>x.tag===cur.tag)+1:nums.length+1;
    let range;
@@ -245,11 +252,13 @@ async function put(mode,update){
     if(!cc)range=range.getRange('Whole');
    }else range=(cc||sel).insertOoxml(pkg(omml(full),mode,n,id),'Replace');
    if(!cc){cc=range.insertContentControl();cc.tag=`eq:${id}:${mode}`;cc.title='Equation'}
+   if(update)cc.tag=`eq:${id}:${mode}`;
    await ctx.sync();
    Office.context.document.settings.set('eq:'+id,latex);
+   cc.getRange('Whole').getRange('After').select(); await ctx.sync();
   });
   await saveSettings(); push('his',latex); say(update?'Equation updated.':'Equation inserted.');
- }catch(e){say(e.message)}
+ }catch(e){say(e.message)}finally{busy=false}
 }
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>put(b.dataset.mode));
 $('update').onclick=()=>put(null,true);
@@ -343,6 +352,10 @@ $('qadd').onclick=async()=>{
  });
  await convert();
 };
+// a clicked button must not stay focused, or Space/Enter presses it again
+document.addEventListener('mousedown',e=>{if(e.target.closest('button'))e.preventDefault()});
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&e.detail)b.blur()});
+Office.onReady();
 drawShorts();
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>document.querySelectorAll('[data-tab]').forEach(x=>{x.setAttribute('aria-pressed',x===b);$(x.dataset.tab).hidden=x!==b}));
 drawLib();drawSaved();
